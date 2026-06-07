@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BNR KRW Forecast – Prognoză Curs Valutar Won Sud-Coreean</title>
+  <meta name="description" content="Dashboard interactiv pentru prognoza cursului valutar KRW/RON (100 Woni sud-coreeni) folosind date BNR și modele ML: Prophet, XGBoost, ARIMA." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- HEADER                                                                -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<header class="header">
+  <div class="header-inner">
+    <div class="header-brand">
+      <div class="brand-icon">₩</div>
+      <div class="brand-text">
+        <h1 class="brand-title">KRW / RON Forecast</h1>
+        <p class="brand-subtitle">Prognoză curs valutar · Banca Națională a României</p>
+      </div>
+    </div>
+    <div class="header-badge">
+      <span class="badge-multiplier">100 KRW</span>
+      <span id="status-dot" class="status-dot"></span>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- STATS BAR                                                             -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="stats-bar">
+  <div class="stat-card" id="stat-latest">
+    <div class="stat-label">Curs actual (100 KRW)</div>
+    <div class="stat-value" id="val-latest">—</div>
+    <div class="stat-meta" id="val-latest-date">—</div>
+  </div>
+  <div class="stat-card" id="stat-forecast">
+    <div class="stat-label">Prognoză mâine (100 KRW)</div>
+    <div class="stat-value" id="val-forecast">—</div>
+    <div class="stat-meta" id="val-forecast-model">—</div>
+  </div>
+  <div class="stat-card" id="stat-winner">
+    <div class="stat-label">Model câștigător</div>
+    <div class="stat-value" id="val-winner">—</div>
+    <div class="stat-meta" id="val-winner-mae">—</div>
+  </div>
+  <div class="stat-card" id="stat-records">
+    <div class="stat-label">Înregistrări DB</div>
+    <div class="stat-value" id="val-records">—</div>
+    <div class="stat-meta">zile de tranzacționare</div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- BUTOANE ACȚIUNI                                                       -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="actions-bar">
+  <button id="btn-scrape" class="btn btn-primary" onclick="doScrape()">
+    <span class="btn-icon">⬇</span> Actualizează Date BNR
+  </button>
+  <button id="btn-train" class="btn btn-secondary" onclick="doTrain()">
+    <span class="btn-icon">⚙</span> Antrenează Modele ML
+  </button>
+  <button id="btn-refresh" class="btn btn-ghost" onclick="loadAll()">
+    <span class="btn-icon">↻</span> Reîncarcă
+  </button>
+  <div id="toast" class="toast hidden"></div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- GRAFICUL PRINCIPAL                                                    -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title">📈 Evoluție Curs + Prognoză</h2>
+    <p class="section-desc">Ultimele 60 zile de curs oficial BNR + prognoza retroactivă (14 zile) și forward (7 zile) cu interval de încredere 95%</p>
+  </div>
+  <div class="chart-card">
+    <div id="chart-main" class="plotly-chart"></div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- TABEL COMPARATIV MODELE                                               -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title">🏆 Comparație Modele ML</h2>
+    <p class="section-desc">Evaluare pe ultimele 14 zile (test set) · MAE în RON per 100 KRW</p>
+  </div>
+  <div class="table-card">
+    <table class="metrics-table" id="metrics-table">
+      <thead>
+        <tr>
+          <th>Model</th>
+          <th>MAE (RON)</th>
+          <th>RMSE (RON)</th>
+          <th>MAPE (%)</th>
+          <th>Statut</th>
+        </tr>
+      </thead>
+      <tbody id="metrics-tbody">
+        <tr><td colspan="5" class="loading-cell">Așteptând antrenare...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- GRAFICE DIAGNOSTICE                                                   -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title">🔬 Diagnostice Modele</h2>
+    <p class="section-desc">Analiza erorilor de predicție pe test set</p>
+  </div>
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-label">Evoluția erorii absolute (zi cu zi)</div>
+      <div id="chart-errors" class="plotly-chart plotly-chart-sm"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-label">Distribuția reziduurilor</div>
+      <div id="chart-residuals" class="plotly-chart plotly-chart-sm"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- GRAFIC COMPARATIV TOATE MODELELE                                      -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title">📊 Comparație Predicții pe Test Set</h2>
+    <p class="section-desc">Cursul real vs. predicțiile tuturor celor 3 modele pe perioada de test</p>
+  </div>
+  <div class="chart-card">
+    <div id="chart-compare" class="plotly-chart"></div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- CHAT WIDGET – dreapta jos                                             -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<div id="chat-bubble" class="chat-bubble" onclick="toggleChat()" title="Asistent AI">
+  <span class="chat-bubble-icon">💬</span>
+  <div class="chat-bubble-pulse"></div>
+</div>
+
+<div id="chat-panel" class="chat-panel hidden">
+  <div class="chat-header">
+    <div class="chat-header-info">
+      <div class="chat-avatar">🤖</div>
+      <div>
+        <div class="chat-title">Asistent BNR KRW</div>
+        <div class="chat-subtitle" id="chat-status-label">Powered by Gemini</div>
+      </div>
+    </div>
+    <button class="chat-close" onclick="toggleChat()" id="btn-chat-close">✕</button>
+  </div>
+  <div class="chat-messages" id="chat-messages">
+    <div class="chat-msg bot">
+      <div class="chat-msg-bubble">
+        Bună! Sunt asistentul tău pentru cursul valutar KRW/RON. Poți să mă întrebi despre cursul actual, prognoze, sau să-mi ceri să actualizez datele. 🇰🇷
+      </div>
+    </div>
+  </div>
+  <div class="chat-input-area">
+    <div class="chat-suggestions" id="chat-suggestions">
+      <button class="suggestion" onclick="sendSuggestion('Care este cursul KRW de azi?')">Curs azi</button>
+      <button class="suggestion" onclick="sendSuggestion('Care este prognoza pentru mâine?')">Prognoză</button>
+      <button class="suggestion" onclick="sendSuggestion('Compară performanța modelelor')">Modele</button>
+    </div>
+    <div class="chat-input-row">
+      <input
+        type="text"
+        id="chat-input"
+        class="chat-input"
+        placeholder="Întreabă ceva despre cursul KRW..."
+        onkeydown="if(event.key==='Enter') sendChat()"
+      />
+      <button id="btn-send" class="chat-send" onclick="sendChat()">
+        <span>➤</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<!-- FOOTER                                                                -->
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<footer class="footer">
+  <p>Proiect master · Date: <a href="https://cursbnr.ro" target="_blank" rel="noopener">cursbnr.ro</a> · Modele: Prophet · XGBoost · ARIMA · 100 KRW = valoare publicată BNR</p>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

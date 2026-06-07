@@ -1,0 +1,1 @@
+"""Pachet routers FastAPI."""
